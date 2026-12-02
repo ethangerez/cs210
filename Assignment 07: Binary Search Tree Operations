@@ -1,0 +1,200 @@
+#include <algorithm>
+#include <iostream>
+#include <memory>
+
+using namespace std;
+
+// Custom Node type
+struct Node {
+    int key;
+    unique_ptr<Node> left;
+    unique_ptr<Node> right;
+
+    explicit Node(int val) : key(val) {}
+};
+
+class BinarySearchTree {
+private:
+    unique_ptr<Node> root;
+
+    // Iterative search helper
+    bool searchHelper(const Node* current, int target) const {
+        while (current != nullptr) {
+            if (target == current->key) {
+                return true;
+            }
+            current = (target < current->key) ? current->left.get() : current->right.get();
+        }
+        return false;
+    }
+
+    // Finds the largest node in a subtree (inorder predecessor)
+    Node* findMax(Node* current) const {
+        while (current != nullptr && current->right != nullptr) {
+            current = current->right.get();
+        }
+        return current;
+    }
+
+    // Recursive removal helper handling all 3 deletion cases
+    unique_ptr<Node> removeHelper(unique_ptr<Node> current, int target) {
+        if (!current) {
+            return nullptr;
+        }
+
+        if (target < current->key) {
+            current->left = removeHelper(move(current->left), target);
+        } else if (target > current->key) {
+            current->right = removeHelper(move(current->right), target);
+        } else {
+            // Case 1 & 2: Leaf node (no children) or node with one child
+            if (!current->left) {
+                return move(current->right);
+            }
+            if (!current->right) {
+                return move(current->left);
+            }
+
+            // Case 3: Node with two children
+            // Replace key with inorder predecessor and delete the predecessor node
+            Node* predecessor = findMax(current->left.get());
+            current->key = predecessor->key;
+            current->left = removeHelper(move(current->left), predecessor->key);
+        }
+        return current;
+    }
+
+    // Traversal helpers
+    void inorderHelper(const Node* node) const {
+        if (!node) return;
+        inorderHelper(node->left.get());
+        cout << node->key << " ";
+        inorderHelper(node->right.get());
+    }
+
+    void preorderHelper(const Node* node) const {
+        if (!node) return;
+        cout << node->key << " ";
+        preorderHelper(node->left.get());
+        preorderHelper(node->right.get());
+    }
+
+    void postorderHelper(const Node* node) const {
+        if (!node) return;
+        postorderHelper(node->left.get());
+        postorderHelper(node->right.get());
+        cout << node->key << " ";
+    }
+
+    // Height calculation helper (counts edges: empty = -1, single leaf = 0)
+    int heightHelper(const Node* node) const {
+        if (!node) {
+            return -1;
+        }
+        return 1 + max(heightHelper(node->left.get()), heightHelper(node->right.get()));
+    }
+
+public:
+    BinarySearchTree() = default;
+
+    // Iterative insertion (C++11 compatible)
+    void insert(int val) {
+        if (!root) {
+            root = unique_ptr<Node>(new Node(val));
+            return;
+        }
+
+        Node* current = root.get();
+        while (true) {
+            if (val < current->key) {
+                if (!current->left) {
+                    current->left = unique_ptr<Node>(new Node(val));
+                    return;
+                }
+                current = current->left.get();
+            } else if (val > current->key) {
+                if (!current->right) {
+                    current->right = unique_ptr<Node>(new Node(val));
+                    return;
+                }
+                current = current->right.get();
+            } else {
+                // Ignore duplicate keys
+                return;
+            }
+        }
+    }
+
+    bool search(int target) const {
+        return searchHelper(root.get(), target);
+    }
+
+    void remove(int target) {
+        root = removeHelper(move(root), target);
+    }
+
+    void inorder() const {
+        inorderHelper(root.get());
+        cout << "\n";
+    }
+
+    void preorder() const {
+        preorderHelper(root.get());
+        cout << "\n";
+    }
+
+    void postorder() const {
+        postorderHelper(root.get());
+        cout << "\n";
+    }
+
+    int height() const {
+        return heightHelper(root.get());
+    }
+};
+
+int main() {
+    BinarySearchTree bst;
+
+    // 1. Insert at least 10 distinct integers
+    const int keys[] = {45, 25, 65, 15, 35, 55, 75, 5, 50, 60};
+    cout << "Inserting 10 distinct integers: ";
+    for (int k : keys) {
+        bst.insert(k);
+        cout << k << " ";
+    }
+    cout << "\n\n";
+
+    // Display initial traversals and height
+    cout << "Inorder traversal:   ";
+    bst.inorder();
+    cout << "Preorder traversal:  ";
+    bst.preorder();
+    cout << "Postorder traversal: ";
+    bst.postorder();
+    cout << "Tree height (edges): " << bst.height() << "\n\n";
+
+    // 2. Demonstrate searching for one present key and one absent key
+    cout << "Search 50 (present): " << (bst.search(50) ? "Found" : "Not found") << "\n";
+    cout << "Search 99 (absent):  " << (bst.search(99) ? "Found" : "Not found") << "\n\n";
+
+    // 3. Demonstrate all three removal cases & verify sorted inorder traversal
+    cout << "Remove 35 (Case 1 - Leaf node):\n";
+    bst.remove(35);
+    cout << "Inorder: ";
+    bst.inorder();
+
+    cout << "\nRemove 15 (Case 2 - One child: 5):\n";
+    bst.remove(15);
+    cout << "Inorder: ";
+    bst.inorder();
+
+    cout << "\nRemove 65 (Case 3 - Two children: 55 and 75):\n";
+    bst.remove(65);
+    cout << "Inorder: ";
+    bst.inorder();
+
+    cout << "\nFinal tree height (edges): " << bst.height() << "\n";
+
+    return 0;
+}
