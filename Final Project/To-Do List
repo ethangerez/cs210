@@ -1,0 +1,265 @@
+#include <cassert>
+#include <iostream>
+#include <queue>
+#include <stack>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct Task {
+    std::string name;
+    int timeEst;     // 1-5
+    int difficulty;  // 1-5
+    int urgency;     // 5-10
+    int score;
+
+    Task(const std::string& n, int t, int d, int u)
+        : name(n), timeEst(t), difficulty(d), urgency(u) {
+        if (t < 1 || t > 5) {
+            throw std::invalid_argument("Time must be between 1 and 5.");
+        }
+        if (d < 1 || d > 5) {
+            throw std::invalid_argument("Difficulty must be between 1 and 5.");
+        }
+        if (u < 5 || u > 10) {
+            throw std::invalid_argument("Urgency must be between 5 and 10.");
+        }
+        score = timeEst + difficulty + urgency;
+    }
+
+    void print() const {
+        std::cout << "'" << name << "' (Score: " << score
+                  << " | T:" << timeEst << ", D:" << difficulty
+                  << ", U:" << urgency << ")";
+    }
+};
+
+class PriorityTodoManager {
+private:
+    // Data Structure #1: Stack (LIFO) - Highest priority sits on top
+    std::stack<Task> executionStack;
+
+    // Data Structure #2: Max-Heap - Tracks unique priority scores
+    std::priority_queue<int> maxHeap;
+
+    // Data Structure #3: Hash Map - Groups tasks by score to detect ties
+    std::unordered_map<int, std::vector<Task>> scoreGroups;
+
+public:
+    void addTask(const Task& task) {
+        // If this score hasn't been seen yet, push it to the Max-Heap
+        if (scoreGroups.find(task.score) == scoreGroups.end()) {
+            maxHeap.push(task.score);
+        }
+        scoreGroups[task.score].push_back(task);
+    }
+
+    // Drains Max-Heap from lowest to highest score and pushes onto the Stack,
+    // placing the HIGHEST priority task at the very top of the Stack.
+    void buildStack(bool interactiveTies = false) {
+        while (!executionStack.empty()) {
+            executionStack.pop();
+        }
+
+        // Extract unique scores from highest to lowest
+        std::vector<int> sortedScoresDesc;
+        std::priority_queue<int> tempHeap = maxHeap;
+        while (!tempHeap.empty()) {
+            sortedScoresDesc.push_back(tempHeap.top());
+            tempHeap.pop();
+        }
+
+        // Iterate from LOWEST score to HIGHEST score so highest ends up on top
+        for (auto it = sortedScoresDesc.rbegin(); it != sortedScoresDesc.rend(); ++it) {
+            int score = *it;
+            std::vector<Task> tiedTasks = scoreGroups[score];
+
+            if (tiedTasks.size() > 1) {
+                std::cout << "\n[TIE DETECTED - Score " << score << "]:\n";
+                for (size_t i = 0; i < tiedTasks.size(); ++i) {
+                    std::cout << "  " << (i + 1) << ". ";
+                    tiedTasks[i].print();
+                    std::cout << "\n";
+                }
+
+                if (interactiveTies) {
+                    int choice = 0;
+                    std::cout << "Enter the number of the task to do FIRST (1-"
+                              << tiedTasks.size() << "): ";
+                    std::cin >> choice;
+
+                    if (choice >= 1 && choice <= static_cast<int>(tiedTasks.size())) {
+                        Task chosen = tiedTasks[choice - 1];
+                        tiedTasks.erase(tiedTasks.begin() + (choice - 1));
+
+                        // Push remaining tied tasks first, then chosen task on top
+                        for (const auto& t : tiedTasks) {
+                            executionStack.push(t);
+                        }
+                        executionStack.push(chosen);
+                        continue;
+                    }
+                } else {
+                    std::cout << "  -> Keeping default order (equal priority of completion).\n";
+                }
+            }
+
+            // Push onto Data Structure #1 (Stack)
+            for (const auto& t : tiedTasks) {
+                executionStack.push(t);
+            }
+        }
+    }
+
+    bool hasTasks() const {
+        return !executionStack.empty();
+    }
+
+    Task peekNextTask() const {
+        if (executionStack.empty()) {
+            throw std::runtime_error("Stack is empty.");
+        }
+        return executionStack.top();
+    }
+
+    Task completeTopTask() {
+        if (executionStack.empty()) {
+            throw std::runtime_error("All tasks completed!");
+        }
+        Task topTask = executionStack.top();
+        executionStack.pop();
+        std::cout << "COMPLETED FROM TOP OF STACK: ";
+        topTask.print();
+        std::cout << "\n";
+        return topTask;
+    }
+};
+
+// --- UNIT TESTS ---
+void runTests() {
+    std::cout << "=== RUNNING AUTOMATED UNIT TESTS ===\n";
+    PriorityTodoManager manager;
+
+    // Test 1: Input validation
+    bool caughtInvalid = false;
+    try {
+        Task invalid("Invalid Task", 6, 3, 7);
+    } catch (const std::invalid_argument&) {
+        caughtInvalid = true;
+    }
+    assert(caughtInvalid && "Should reject Time > 5");
+    std::cout << "Test 1 Passed: Input bounds enforced.\n";
+
+    // Test 2: Scoring, Tie Detection, and Stack LIFO Ordering
+    Task t1("Write Essay", 4, 4, 9);    // Score: 17
+    Task t2("Buy Groceries", 2, 1, 6);  // Score: 9
+    Task t3("Fix Bug", 3, 5, 9);        // Score: 17 (Tie)
+    Task t4("Clean Desk", 1, 1, 5);     // Score: 7
+
+    manager.addTask(t1);
+    manager.addTask(t2);
+    manager.addTask(t3);
+    manager.addTask(t4);
+
+    manager.buildStack(false);
+
+    // Top of stack must be score 17
+    assert(manager.peekNextTask().score == 17);
+
+    Task first = manager.completeTopTask();
+    Task second = manager.completeTopTask();
+    Task third = manager.completeTopTask();
+    Task fourth = manager.completeTopTask();
+
+    assert(first.score == 17 && second.score == 17);
+    assert(third.name == "Buy Groceries");
+    assert(fourth.name == "Clean Desk");
+    assert(!manager.hasTasks());
+
+    std::cout << "Test 2 & 3 Passed: Max-Heap, Hash Map ties, and Stack LIFO verified.\n";
+}
+
+int main() {
+    runTests();
+
+    std::cout << "\n=== SAMPLE RUN ===\n";
+    PriorityTodoManager todo;
+    todo.addTask(Task("Study for Midterm", 5, 4, 10));  // Score: 19
+    todo.addTask(Task("Do Laundry", 2, 1, 6));          // Score: 9
+    todo.addTask(Task("Submit Lab Report", 4, 5, 10));  // Score: 19 (Tie!)
+
+    // Change to true to interactively pick which tied task goes on top
+    todo.buildStack(false);
+
+    std::cout << "\n--- Working Through the Stack (Top-Only Access) ---\n";
+    while (todo.hasTasks()) {
+        std::cout << "Up Next (Top of Stack): ";
+        todo.peekNextTask().print();
+        std::cout << "\n";
+        todo.completeTopTask();
+    }
+
+    return 0;
+}
+
+
+void runEdgeCaseTests() {
+    std::cout << "\n=== RUNNING EDGE CASE TESTS ===\n";
+
+
+    // 1. Exact Boundary Values (Min = 7, Max = 20)
+    Task minTask("Min Bounds", 1, 1, 5);
+    Task maxTask("Max Bounds", 5, 5, 10);
+    assert(minTask.score == 7);
+    assert(maxTask.score == 20);
+
+
+    // 2. Off-by-one Invalid Bounds
+    int invalidCaught = 0;
+    try { Task("T low", 0, 1, 5); } catch (const std::invalid_argument&) { invalidCaught++; }
+    try { Task("T high", 6, 1, 5); } catch (const std::invalid_argument&) { invalidCaught++; }
+    try { Task("D low", 1, 0, 5); } catch (const std::invalid_argument&) { invalidCaught++; }
+    try { Task("D high", 1, 6, 5); } catch (const std::invalid_argument&) { invalidCaught++; }
+    try { Task("U low", 1, 1, 4); } catch (const std::invalid_argument&) { invalidCaught++; }
+    try { Task("U high", 1, 1, 11); } catch (const std::invalid_argument&) { invalidCaught++; }
+    assert(invalidCaught == 6);
+
+
+    // 3. Empty Stack Exceptions
+    PriorityTodoManager emptyMgr;
+    emptyMgr.buildStack(false);
+    assert(!emptyMgr.hasTasks());
+    bool emptyPeekThrew = false;
+    bool emptyPopThrew = false;
+    try { emptyMgr.peekNextTask(); } catch (const std::runtime_error&) { emptyPeekThrew = true; }
+    try { emptyMgr.completeTopTask(); } catch (const std::runtime_error&) { emptyPopThrew = true; }
+    assert(emptyPeekThrew && emptyPopThrew);
+
+
+    // 4. All Tasks Tied (100% Duplicates) & Double buildStack()
+    PriorityTodoManager tieMgr;
+    tieMgr.addTask(Task("Tie A", 2, 2, 8));  // Score 12
+    tieMgr.addTask(Task("Tie B", 1, 3, 8));  // Score 12
+    tieMgr.addTask(Task("Tie C", 3, 2, 7));  // Score 12
+
+
+    tieMgr.buildStack(false);
+    tieMgr.buildStack(false);  // Rebuild should not duplicate stack items
+
+
+    int count = 0;
+    while (tieMgr.hasTasks()) {
+        assert(tieMgr.completeTopTask().score == 12);
+        count++;
+    }
+    assert(count == 3);
+
+
+    std::cout << "All Edge Case Tests Passed!\n";
+}
+
+
+
+
+     
